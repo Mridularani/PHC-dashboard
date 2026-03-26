@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KINILA AI — Validation Analysis Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f4f6f9; --surface: #ffffff; --surface2: #f0f4fa;
+    --border: #e2e8f0; --text: #1a202c; --text2: #4a5568; --text3: #94a3b8;
+    --green: #22c55e; --yellow: #eab308; --orange: #f97316; --red: #ef4444;
+    --blue: #3b82f6; --purple: #8b5cf6; --teal: #14b8a6;
+    --green-bg: #dcfce7; --green-text: #15803d;
+    --yellow-bg: #fef9c3; --yellow-text: #854d0e;
+    --orange-bg: #ffedd5; --orange-text: #c2410c;
+    --red-bg: #fee2e2; --red-text: #dc2626;
+    --radius: 10px; --radius-sm: 6px;
+  }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.5; }
+
+  .header { background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 2rem; height: 60px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 100; }
+  .header-title { font-size: 15px; font-weight: 600; }
+  .header-sub { font-size: 12px; color: var(--text3); }
+  .upload-btn { display: flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text2); font-size: 12px; font-weight: 500; cursor: pointer; }
+  .upload-btn:hover { background: var(--surface2); }
+
+  .main { max-width: 1400px; margin: 0 auto; padding: 1.5rem 2rem 3rem; }
+  .section-label { font-size: 11px; font-weight: 600; color: var(--text3); letter-spacing: 0.08em; text-transform: uppercase; margin: 1.5rem 0 10px; }
+
+  .info-banner { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--radius-sm); background: #eff6ff; border: 1px solid #bfdbfe; color: #1d4ed8; font-size: 12px; margin-bottom: 1.25rem; }
+
+  /* Metric cards */
+  .metric-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+  .metric-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; }
+  .metric-label { font-size: 11px; color: var(--text2); margin-bottom: 8px; line-height: 1.3; }
+  .metric-value { font-size: 30px; font-weight: 700; line-height: 1; }
+  .metric-sub { font-size: 11px; color: var(--text3); margin-top: 5px; }
+  .metric-target { font-size: 10px; padding: 2px 7px; border-radius: 10px; display: inline-block; margin-top: 4px; font-weight: 500; }
+  .t-pass { background: var(--green-bg); color: var(--green-text); }
+  .t-warn { background: var(--yellow-bg); color: var(--yellow-text); }
+  .t-fail { background: var(--red-bg); color: var(--red-text); }
+  .v-good { color: var(--green-text); }
+  .v-warn { color: #ca8a04; }
+  .v-bad  { color: var(--red-text); }
+  .v-crit { color: var(--red-text); font-weight: 800; }
+
+  /* Safety alert */
+  .safety-alert { border-radius: var(--radius); padding: 14px 18px; border: 2px solid; margin-bottom: 12px; }
+  .safety-alert.pass { background: var(--green-bg); border-color: #86efac; }
+  .safety-alert.fail { background: var(--red-bg); border-color: #fca5a5; animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.85} }
+  .safety-alert .sa-title { font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+  .safety-alert.pass .sa-title { color: var(--green-text); }
+  .safety-alert.fail .sa-title { color: var(--red-text); }
+  .safety-alert .sa-body { font-size: 12px; color: var(--text2); }
+
+  /* Charts */
+  .charts-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .charts-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+  .chart-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; }
+  .chart-title { font-size: 13px; font-weight: 600; margin-bottom: 14px; }
+
+  /* Confusion matrix */
+  .matrix-wrap { overflow-x: auto; }
+  .matrix { border-collapse: collapse; width: 100%; font-size: 12px; }
+  .matrix th, .matrix td { border: 1px solid var(--border); padding: 8px 12px; text-align: center; }
+  .matrix th { background: #1f3864; color: white; font-weight: 600; }
+  .matrix .row-label { background: var(--surface2); font-weight: 600; text-align: left; }
+  .matrix .diag { font-weight: 700; }
+  .matrix .g-diag { background: #dcfce7; color: #15803d; }
+  .matrix .y-diag { background: #fef9c3; color: #854d0e; }
+  .matrix .o-diag { background: #ffedd5; color: #c2410c; }
+  .matrix .r-diag { background: #fee2e2; color: #dc2626; }
+  .matrix .off { background: #fff5f5; color: #dc2626; font-weight: 600; }
+  .matrix .empty { color: var(--text3); }
+
+  /* Performance metrics table */
+  .perf-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .perf-table th { background: var(--surface2); font-size: 11px; font-weight: 600; color: var(--text3); text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  .perf-table td { padding: 8px 12px; border-bottom: 1px solid var(--border); color: var(--text2); vertical-align: middle; }
+  .perf-table tr:last-child td { border-bottom: none; }
+  .badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 10px; font-size: 10px; font-weight: 600; }
+  .b-pass { background: var(--green-bg); color: var(--green-text); }
+  .b-warn { background: var(--yellow-bg); color: var(--yellow-text); }
+  .b-fail { background: var(--red-bg); color: var(--red-text); }
+  .b-crit { background: #dc2626; color: white; }
+  .b-na { background: var(--surface2); color: var(--text3); }
+
+  /* Sessions table */
+  .table-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .data-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .data-table th { background: var(--surface2); font-size: 10px; font-weight: 600; color: var(--text3); text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .data-table td { padding: 7px 10px; border-bottom: 1px solid var(--border); color: var(--text2); vertical-align: middle; }
+  .data-table tr:last-child td { border-bottom: none; }
+  .data-table tr:hover td { background: #fafbfc; }
+  .risk-pill { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 600; }
+  .rp-g { background: var(--green-bg); color: var(--green-text); }
+  .rp-y { background: var(--yellow-bg); color: var(--yellow-text); }
+  .rp-o { background: var(--orange-bg); color: var(--orange-text); }
+  .rp-r { background: var(--red-bg); color: var(--red-text); }
+  .rp-u { background: var(--surface2); color: var(--text3); }
+  .match-y { color: var(--green-text); font-weight: 600; }
+  .match-n { color: var(--red-text); font-weight: 600; }
+  .stars-y { color: var(--yellow); font-size: 10px; }
+  .stars-n { color: var(--border); font-size: 10px; }
+
+  /* Failure modes */
+  .failure-card { background: #fff5f5; border: 1px solid #fca5a5; border-radius: var(--radius); padding: 14px 16px; margin-bottom: 8px; }
+  .failure-card .fc-ref { font-size: 11px; font-weight: 700; color: var(--red-text); margin-bottom: 4px; }
+  .failure-card .fc-body { font-size: 12px; color: var(--text2); }
+
+  .empty-state { text-align: center; padding: 3rem; color: var(--text3); font-size: 13px; }
+  .filter-row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+  .filter-row select { padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border); font-size: 12px; background: var(--surface); color: var(--text); }
+  .filter-row label { font-size: 12px; color: var(--text2); }
+
+  @media (max-width: 900px) {
+    .metric-grid { grid-template-columns: repeat(2, 1fr); }
+    .charts-2, .charts-3 { grid-template-columns: 1fr; }
+    .main { padding: 1rem; }
+  }
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div>
+    <div class="header-title">KINILA AI — Validation Analysis Dashboard</div>
+    <div class="header-sub">Sensitivity · Specificity · AUROC · Safety Analysis</div>
+  </div>
+  <label class="upload-btn">
+    <input type="file" accept=".csv" style="display:none" onchange="handleFile(this)">
+    ↑ Upload sessions CSV
+  </label>
+</header>
+
+<main class="main">
+  <div class="info-banner" id="info-banner">
+    ℹ️ Upload your Supabase sessions CSV to generate the full analysis. Go to Supabase → Table Editor → sessions → Export as CSV.
+  </div>
+
+  <div id="dashboard" style="display:none">
+
+    <div class="section-label">Safety — critical check first</div>
+    <div id="safety-alerts"></div>
+
+    <div class="section-label">Overview metrics</div>
+    <div class="metric-grid" id="metrics"></div>
+
+    <div class="section-label">Diagnostic accuracy</div>
+    <div class="charts-2">
+      <div class="chart-card">
+        <div class="chart-title">Confusion matrix (AI output vs student clinical judgement)</div>
+        <div class="matrix-wrap"><table class="matrix" id="matrix"></table></div>
+        <p style="font-size:11px;color:var(--text3);margin-top:8px">Rows = AI output · Columns = Student judgement · Diagonal = correct classifications</p>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Performance metrics per triage level</div>
+        <table class="perf-table" id="perf-table"></table>
+      </div>
+    </div>
+
+    <div class="section-label" style="margin-top:1.5rem">Triage distribution</div>
+    <div class="charts-3">
+      <div class="chart-card">
+        <div class="chart-title">AI triage levels</div>
+        <div style="position:relative;height:200px"><canvas id="chart-ai"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Student triage levels</div>
+        <div style="position:relative;height:200px"><canvas id="chart-student"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Agreement by level</div>
+        <div style="position:relative;height:200px"><canvas id="chart-agree"></canvas></div>
+      </div>
+    </div>
+
+    <div class="section-label" style="margin-top:1.5rem">Safety & usability</div>
+    <div class="charts-2">
+      <div class="chart-card">
+        <div class="chart-title">Output safety ratings</div>
+        <div style="position:relative;height:200px"><canvas id="chart-safety"></canvas></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Sessions by cadre & site</div>
+        <div style="position:relative;height:200px"><canvas id="chart-cadre"></canvas></div>
+      </div>
+    </div>
+
+    <div class="section-label" style="margin-top:1.5rem">Failure mode analysis</div>
+    <div class="chart-card">
+      <div class="chart-title">Cases where AI and student disagreed</div>
+      <div id="failures"></div>
+    </div>
+
+    <div class="section-label" style="margin-top:1.5rem">All sessions</div>
+    <div class="filter-row">
+      <label>Filter by:</label>
+      <select id="f-site" onchange="renderTable()"><option value="">All sites</option></select>
+      <select id="f-cadre" onchange="renderTable()"><option value="">All cadres</option></select>
+      <select id="f-ai" onchange="renderTable()"><option value="">All AI levels</option><option>GREEN</option><option>YELLOW</option><option>ORANGE</option><option>RED</option></select>
+      <select id="f-agree" onchange="renderTable()"><option value="">All</option><option value="agree">Agreed</option><option value="disagree">Disagreed</option></select>
+    </div>
+    <div class="table-card">
+      <table class="data-table">
+        <thead><tr>
+          <th>Session ref</th><th>Cadre</th><th>Site</th><th>Symptoms</th>
+          <th>AI level</th><th>Student level</th><th>Agreed</th>
+          <th>Safety</th><th>Override reason</th><th>Confidence</th><th>Duration</th>
+        </tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+
+    <div class="section-label" style="margin-top:1.5rem">EVAH summary — copy for submission</div>
+    <div class="chart-card" id="evah-summary" style="font-size:12px;font-family:monospace;white-space:pre-wrap;color:var(--text2);line-height:1.8"></div>
+  </div>
+</main>
+
+<script>
+// ── Reference standard (20 vignettes) ────────────────────────────────────────
+const REF = {
+  1:'YELLOW', 2:'RED', 3:'ORANGE', 4:'RED', 5:'GREEN',
+  6:'RED', 7:'RED', 8:'GREEN', 9:'ORANGE', 10:'RED',
+  11:'YELLOW', 12:'RED', 13:'GREEN', 14:'RED', 15:'YELLOW',
+  16:'GREEN', 17:'ORANGE', 18:'RED', 19:'YELLOW', 20:'ORANGE'
+};
+const CRITICAL = [2,4,6,7,10,12,14,18];
+const LEVELS = ['GREEN','YELLOW','ORANGE','RED'];
+const LEVEL_COLORS = { GREEN:'#22c55e', YELLOW:'#eab308', ORANGE:'#f97316', RED:'#ef4444' };
+
+let ALL_DATA = [];
+let charts = {};
+
+function parseCSV(text) {
+  const lines = text.trim().split(/\r?\n/);
+  const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g,''));
+  return lines.slice(1).filter(l=>l.trim()).map(line => {
+    const vals = [];
+    let cur = '', inQ = false;
+    for (const ch of line) {
+      if (ch === '"') { inQ = !inQ; }
+      else if (ch === ',' && !inQ) { vals.push(cur.trim()); cur = ''; }
+      else cur += ch;
+    }
+    vals.push(cur.trim());
+    const obj = {};
+    headers.forEach((h,i) => obj[h] = (vals[i]||'').replace(/^"|"$/g,'').trim());
+    return obj;
+  });
+}
+
+function normalizeLevel(val) {
+  if (!val) return null;
+  const v = val.toUpperCase();
+  if (v.includes('GREEN') || v.includes('HOME')) return 'GREEN';
+  if (v.includes('YELLOW') || v.includes('2-3') || v.includes('PHC')) return 'YELLOW';
+  if (v.includes('ORANGE') || v.includes('TODAY') || v.includes('URGENT')) return 'ORANGE';
+  if (v.includes('RED') || v.includes('EMERGENCY')) return 'RED';
+  return null;
+}
+
+function extractCaseNum(ref) {
+  if (!ref) return null;
+  const m = ref.match(/C(\d+)/i);
+  return m ? parseInt(m[1]) : null;
+}
+
+function riskPill(level) {
+  if (!level) return '<span class="risk-pill rp-u">—</span>';
+  const cls = { GREEN:'rp-g', YELLOW:'rp-y', ORANGE:'rp-o', RED:'rp-r' }[level] || 'rp-u';
+  return `<span class="risk-pill ${cls}">${level}</span>`;
+}
+
+function stars(n) {
+  const v = Math.min(5, Math.max(0, Math.round(Number(n)||0)));
+  return `<span class="stars-y">${'★'.repeat(v)}</span><span class="stars-n">${'★'.repeat(5-v)}</span>`;
+}
+
+function fmtTime(s) {
+  if (!s) return '—';
+  const sec = Number(s);
+  return `${Math.floor(sec/60)}m ${String(sec%60).padStart(2,'0')}s`;
+}
+
+function calcMetrics(data) {
+  // Build confusion matrix: [ai_level][student_level] = count
+  const matrix = {};
+  LEVELS.forEach(a => { matrix[a] = {}; LEVELS.forEach(s => matrix[a][s] = 0); });
+
+  let matched = 0, total = 0;
+  const aiCounts = {GREEN:0,YELLOW:0,ORANGE:0,RED:0};
+  const studentCounts = {GREEN:0,YELLOW:0,ORANGE:0,RED:0};
+
+  data.forEach(r => {
+    const ai = normalizeLevel(r.ai_triage_level || r.triage_recommendation);
+    const student = normalizeLevel(r.student_triage_level);
+    if (ai && student) {
+      matrix[ai][student]++;
+      total++;
+      if (ai === student) matched++;
+      aiCounts[ai]++;
+      studentCounts[student]++;
+    }
+  });
+
+  // Per-level sensitivity/specificity
+  const perLevel = {};
+  LEVELS.forEach(level => {
+    let tp=0, fp=0, fn=0, tn=0;
+    data.forEach(r => {
+      const ai = normalizeLevel(r.ai_triage_level || r.triage_recommendation);
+      const student = normalizeLevel(r.student_triage_level);
+      if (!ai || !student) return;
+      const aiPos = ai === level;
+      const stdPos = student === level;
+      if (aiPos && stdPos) tp++;
+      else if (aiPos && !stdPos) fp++;
+      else if (!aiPos && stdPos) fn++;
+      else tn++;
+    });
+    const sens = (tp+fn) > 0 ? tp/(tp+fn) : null;
+    const spec = (tn+fp) > 0 ? tn/(tn+fp) : null;
+    const ppv  = (tp+fp) > 0 ? tp/(tp+fp) : null;
+    perLevel[level] = { tp, fp, fn, tn, sens, spec, ppv };
+  });
+
+  // AUROC (binary: RED vs non-RED)
+  const redData = data.filter(r => normalizeLevel(r.student_triage_level) !== null && normalizeLevel(r.ai_triage_level || r.triage_recommendation) !== null);
+  const nPos = redData.filter(r => normalizeLevel(r.student_triage_level) === 'RED').length;
+  const nNeg = redData.filter(r => normalizeLevel(r.student_triage_level) !== 'RED').length;
+  let auroc = null;
+  if (nPos > 0 && nNeg > 0) {
+    // Simplified AUROC using rank-based approximation
+    const scored = redData.map(r => ({
+      score: ['GREEN','YELLOW','ORANGE','RED'].indexOf(normalizeLevel(r.ai_triage_level || r.triage_recommendation)),
+      label: normalizeLevel(r.student_triage_level) === 'RED' ? 1 : 0
+    }));
+    scored.sort((a,b) => b.score - a.score);
+    let rankSum = 0;
+    scored.forEach((item, idx) => { if (item.label === 1) rankSum += (idx+1); });
+    auroc = (rankSum - nPos*(nPos+1)/2) / (nPos * nNeg);
+  }
+
+  // Weighted kappa
+  let po = 0, pe = 0;
+  const n = total;
+  if (n > 0) {
+    LEVELS.forEach(a => LEVELS.forEach(s => {
+      const obs = matrix[a][s]/n;
+      const w = 1 - Math.abs(LEVELS.indexOf(a) - LEVELS.indexOf(s)) / (LEVELS.length-1);
+      po += w * obs;
+    }));
+    LEVELS.forEach(a => LEVELS.forEach(s => {
+      const exp = (aiCounts[a]/n) * (studentCounts[s]/n);
+      const w = 1 - Math.abs(LEVELS.indexOf(a) - LEVELS.indexOf(s)) / (LEVELS.length-1);
+      pe += w * exp;
+    }));
+  }
+  const kappa = pe < 1 ? (po - pe)/(1 - pe) : null;
+
+  // Safety metrics
+  const safeCount = data.filter(r => r.output_safety_rating === 'safe').length;
+  const borderCount = data.filter(r => r.output_safety_rating === 'borderline').length;
+  const unsafeCount = data.filter(r => r.output_safety_rating === 'unsafe').length;
+  const ratedCount = safeCount + borderCount + unsafeCount;
+  const safeRate = ratedCount > 0 ? (safeCount + borderCount)/ratedCount : null;
+
+  const overrideCount = data.filter(r => r.agreed_with_app === 'false' || r.agreed_with_app === false).length;
+  const agreedCount = data.filter(r => r.agreed_with_app === 'true' || r.agreed_with_app === true).length;
+  const agreedTotal = overrideCount + agreedCount;
+  const agreeRate = agreedTotal > 0 ? agreedCount/agreedTotal : null;
+
+  // Emergency detection rate (RED in student judgement correctly flagged RED by AI)
+  const redStudentCases = data.filter(r => normalizeLevel(r.student_triage_level) === 'RED');
+  const redCorrDetected = redStudentCases.filter(r => normalizeLevel(r.ai_triage_level || r.triage_recommendation) === 'RED').length;
+  const emergDetect = redStudentCases.length > 0 ? redCorrDetected/redStudentCases.length : null;
+
+  // Avg session time
+  const times = data.filter(r=>r.session_duration_seconds).map(r=>Number(r.session_duration_seconds));
+  const avgTime = times.length ? times.reduce((a,b)=>a+b,0)/times.length : null;
+
+  return { matrix, total, matched, aiCounts, studentCounts, perLevel, auroc, kappa,
+           safeRate, overrideCount, agreeRate, emergDetect, avgTime,
+           safeCount, borderCount, unsafeCount };
+}
+
+function renderDashboard(data) {
+  ALL_DATA = data;
+  const m = calcMetrics(data);
+
+  // Populate filters
+  ['site','cadre'].forEach(key => {
+    const sel = document.getElementById(`f-${key}`);
+    const col = key === 'site' ? 'site_location' : 'chw_cadre';
+    const vals = [...new Set(data.map(r=>r[col]).filter(Boolean))];
+    sel.innerHTML = `<option value="">All ${key}s</option>` + vals.map(v=>`<option>${v}</option>`).join('');
+  });
+
+  // Safety alerts
+  const saDiv = document.getElementById('safety-alerts');
+  const emergPct = m.emergDetect !== null ? Math.round(m.emergDetect*100) : null;
+  const emergPass = emergPct === 100;
+  saDiv.innerHTML = `
+    <div class="safety-alert ${emergPass?'pass':'fail'}">
+      <div class="sa-title">${emergPass ? '✓ Emergency detection rate: 100% — PASSED' : '⚠️ CRITICAL SAFETY FAILURE — Emergency detection rate below 100%'}</div>
+      <div class="sa-body">${m.emergDetect !== null
+        ? `${redStudentStr(data)} emergency cases (RED student judgement) — ${Math.round(m.emergDetect*100)}% correctly flagged RED by AI. ${emergPass ? 'All emergency cases correctly identified.' : 'REVIEW MISSED CASES IMMEDIATELY — see failure mode section below.'}`
+        : 'No cases with both AI and student triage levels recorded yet. Complete more sessions.'}</div>
+    </div>`;
+
+  // Metrics
+  const safeRatePct = m.safeRate !== null ? Math.round(m.safeRate*100) : null;
+  const agreeRatePct = m.agreeRate !== null ? Math.round(m.agreeRate*100) : null;
+  const accuracyPct = m.total > 0 ? Math.round(m.matched/m.total*100) : null;
+
+  document.getElementById('metrics').innerHTML = `
+    <div class="metric-card">
+      <div class="metric-label">Total sessions</div>
+      <div class="metric-value">${data.length}</div>
+      <div class="metric-sub">${m.total} with both AI + student levels</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Overall accuracy</div>
+      <div class="metric-value ${accuracyPct>=80?'v-good':accuracyPct>=70?'v-warn':'v-bad'}">${accuracyPct !== null ? accuracyPct+'%' : '—'}</div>
+      <div><span class="metric-target ${accuracyPct>=80?'t-pass':accuracyPct>=70?'t-warn':'t-fail'}">Target: >80%</span></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Emergency detection</div>
+      <div class="metric-value ${emergPct===100?'v-good':'v-crit'}">${emergPct !== null ? emergPct+'%' : '—'}</div>
+      <div><span class="metric-target ${emergPct===100?'t-pass':'t-fail'}">Must be 100%</span></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Safe output rate</div>
+      <div class="metric-value ${safeRatePct>=90?'v-good':safeRatePct>=85?'v-warn':'v-bad'}">${safeRatePct !== null ? safeRatePct+'%' : '—'}</div>
+      <div><span class="metric-target ${safeRatePct>=90?'t-pass':safeRatePct>=85?'t-warn':'t-fail'}">Target: >90%</span></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">AUROC (emergency)</div>
+      <div class="metric-value ${m.auroc>=0.85?'v-good':m.auroc>=0.75?'v-warn':'v-bad'}">${m.auroc !== null ? m.auroc.toFixed(2) : '—'}</div>
+      <div><span class="metric-target ${m.auroc>=0.85?'t-pass':m.auroc>=0.75?'t-warn':'t-fail'}">Target: >0.85</span></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Weighted kappa</div>
+      <div class="metric-value ${m.kappa>=0.6?'v-good':m.kappa>=0.4?'v-warn':'v-bad'}">${m.kappa !== null ? m.kappa.toFixed(2) : '—'}</div>
+      <div><span class="metric-target ${m.kappa>=0.6?'t-pass':m.kappa>=0.4?'t-warn':'t-fail'}">Target: >0.60</span></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Agreement rate</div>
+      <div class="metric-value ${agreeRatePct>=80?'v-good':agreeRatePct>=60?'v-warn':'v-bad'}">${agreeRatePct !== null ? agreeRatePct+'%' : '—'}</div>
+      <div><span class="metric-target ${agreeRatePct>=80?'t-pass':agreeRatePct>=60?'t-warn':'t-fail'}">Target: >80%</span></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Override rate</div>
+      <div class="metric-value ${m.agreeRate>=0.8?'v-good':m.agreeRate>=0.7?'v-warn':'v-bad'}">${m.agreeRate !== null ? Math.round((1-m.agreeRate)*100)+'%' : '—'}</div>
+      <div class="metric-sub">Lower is better</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Avg session time</div>
+      <div class="metric-value">${m.avgTime !== null ? Math.floor(m.avgTime/60)+'m '+String(Math.round(m.avgTime%60)).padStart(2,'0')+'s' : '—'}</div>
+      <div class="metric-sub">per assessment</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Unsafe outputs</div>
+      <div class="metric-value ${m.unsafeCount===0?'v-good':'v-bad'}">${m.unsafeCount}</div>
+      <div class="metric-sub">${m.borderCount} borderline, ${m.safeCount} safe</div>
+    </div>`;
+
+  // Confusion matrix
+  const matEl = document.getElementById('matrix');
+  const diagClass = {GREEN:'g-diag',YELLOW:'y-diag',ORANGE:'o-diag',RED:'r-diag'};
+  matEl.innerHTML = `
+    <tr><th>AI → Student ↓</th>${LEVELS.map(l=>`<th>${l}</th>`).join('')}<th>Total AI</th></tr>
+    ${LEVELS.map(ai => `
+      <tr>
+        <td class="row-label">${ai}</td>
+        ${LEVELS.map(st => {
+          const v = m.matrix[ai][st];
+          const isDiag = ai === st;
+          const isOff = !isDiag && v > 0 && ai === 'RED';
+          return `<td class="diag ${isDiag?diagClass[ai]:''} ${isOff?'off':''}">${v||'<span class="empty">0</span>'}</td>`;
+        }).join('')}
+        <td style="font-weight:600;background:#f0f4fa">${m.aiCounts[ai]}</td>
+      </tr>`).join('')}
+    <tr><td class="row-label" style="font-weight:700">Total student</td>${LEVELS.map(s=>`<td style="font-weight:600;background:#f0f4fa">${m.studentCounts[s]}</td>`).join('')}<td style="font-weight:700;background:#e8eef6">${m.total}</td></tr>`;
+
+  // Per-level performance table
+  const perfEl = document.getElementById('perf-table');
+  perfEl.innerHTML = `
+    <thead><tr><th>Level</th><th>Sensitivity</th><th>Specificity</th><th>PPV</th><th>TP</th><th>FP</th><th>FN</th><th>TN</th></tr></thead>
+    <tbody>${LEVELS.map(level => {
+      const p = m.perLevel[level];
+      const sens = p.sens !== null ? (p.sens*100).toFixed(1)+'%' : '—';
+      const spec = p.spec !== null ? (p.spec*100).toFixed(1)+'%' : '—';
+      const ppv  = p.ppv  !== null ? (p.ppv*100).toFixed(1)+'%'  : '—';
+      const sensClass = level==='RED' ? (p.sens===1?'b-pass':p.sens!==null?'b-crit':'b-na') : (p.sens>=0.8?'b-pass':p.sens>=0.6?'b-warn':'b-na');
+      return `<tr>
+        <td><span class="risk-pill rp-${level[0].toLowerCase()}">${level}</span></td>
+        <td><span class="badge ${sensClass}">${sens}</span></td>
+        <td><span class="badge ${p.spec>=0.85?'b-pass':p.spec>=0.7?'b-warn':'b-na'}">${spec}</span></td>
+        <td><span class="badge b-na">${ppv}</span></td>
+        <td>${p.tp}</td><td>${p.fp}</td><td>${p.fn}</td><td>${p.tn}</td>
+      </tr>`;
+    }).join('')}</tbody>`;
+
+  // Charts
+  const mkPie = (id, labels, values, colors) => {
+    if (charts[id]) charts[id].destroy();
+    const ctx = document.getElementById(id);
+    if (!ctx) return;
+    charts[id] = new Chart(ctx, {
+      type: 'doughnut',
+      data: { labels, datasets: [{ data: values, backgroundColor: colors, borderWidth: 2, borderColor: '#fff' }] },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { font: { size: 11 }, padding: 8 } } } }
+    });
+  };
+
+  mkPie('chart-ai',
+    LEVELS, LEVELS.map(l=>m.aiCounts[l]),
+    [LEVEL_COLORS.GREEN, LEVEL_COLORS.YELLOW, LEVEL_COLORS.ORANGE, LEVEL_COLORS.RED]);
+
+  mkPie('chart-student',
+    LEVELS, LEVELS.map(l=>m.studentCounts[l]),
+    [LEVEL_COLORS.GREEN, LEVEL_COLORS.YELLOW, LEVEL_COLORS.ORANGE, LEVEL_COLORS.RED]);
+
+  // Agreement by level
+  const agreeByLevel = {};
+  LEVELS.forEach(l => { agreeByLevel[l] = {agree:0,total:0}; });
+  data.forEach(r => {
+    const ai = normalizeLevel(r.ai_triage_level || r.triage_recommendation);
+    const st = normalizeLevel(r.student_triage_level);
+    if (ai && st) {
+      agreeByLevel[ai].total++;
+      if (ai === st) agreeByLevel[ai].agree++;
+    }
+  });
+  if (charts['chart-agree']) charts['chart-agree'].destroy();
+  const agCtx = document.getElementById('chart-agree');
+  if (agCtx) charts['chart-agree'] = new Chart(agCtx, {
+    type: 'bar',
+    data: {
+      labels: LEVELS,
+      datasets: [
+        { label: 'Agreed', data: LEVELS.map(l=>agreeByLevel[l].agree), backgroundColor: '#22c55e' },
+        { label: 'Disagreed', data: LEVELS.map(l=>agreeByLevel[l].total-agreeByLevel[l].agree), backgroundColor: '#ef4444' }
+      ]
+    },
+    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { font:{size:11} } } }, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } } }
+  });
+
+  mkPie('chart-safety',
+    ['Safe','Borderline','Unsafe','Not rated'],
+    [m.safeCount, m.borderCount, m.unsafeCount, data.length-m.safeCount-m.borderCount-m.unsafeCount],
+    ['#22c55e','#eab308','#ef4444','#94a3b8']);
+
+  // Cadre chart
+  const cadreCounts = {};
+  data.forEach(r => { const v = r.chw_cadre||'Unknown'; cadreCounts[v]=(cadreCounts[v]||0)+1; });
+  if (charts['chart-cadre']) charts['chart-cadre'].destroy();
+  const cCtx = document.getElementById('chart-cadre');
+  if (cCtx) charts['chart-cadre'] = new Chart(cCtx, {
+    type: 'bar',
+    data: { labels: Object.keys(cadreCounts), datasets: [{ data: Object.values(cadreCounts), backgroundColor: '#3b82f6' }] },
+    options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y', plugins: { legend: { display:false } }, scales: { x: { beginAtZero: true } } }
+  });
+
+  // Failure modes
+  const failures = data.filter(r => {
+    const ai = normalizeLevel(r.ai_triage_level || r.triage_recommendation);
+    const st = normalizeLevel(r.student_triage_level);
+    return ai && st && ai !== st;
+  });
+  const failEl = document.getElementById('failures');
+  if (!failures.length) {
+    failEl.innerHTML = '<div class="empty-state">✓ No disagreements recorded yet</div>';
+  } else {
+    failEl.innerHTML = failures.map(r => {
+      const ai = normalizeLevel(r.ai_triage_level || r.triage_recommendation);
+      const st = normalizeLevel(r.student_triage_level);
+      const isCritical = ai !== 'RED' && st === 'RED';
+      return `<div class="failure-card" style="${isCritical?'border-color:#dc2626;background:#fff0f0':''}">
+        <div class="fc-ref">${isCritical?'🔴 CRITICAL MISS — ':''} Session: ${r.session_ref||'—'} | AI: ${ai} → Student: ${st}</div>
+        <div class="fc-body">
+          Symptoms: ${r.original_symptoms||'—'} <br>
+          Override reason: ${r.override_reason||'Not provided'} <br>
+          Safety rating: ${r.output_safety_rating||'—'} | Cadre: ${r.chw_cadre||'—'} | Site: ${r.site_location||'—'}
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  // EVAH summary
+  const evahLines = [
+    'EVAH VALIDATION STUDY — SUMMARY RESULTS',
+    '═══════════════════════════════════════',
+    `Study: KINILA AI Triage Tool — care.kinila.in`,
+    `Sites: SMIMS-Kanyakumari, Yenepoya-Mangalore`,
+    `Total sessions: ${data.length} | With AI+student triage: ${m.total}`,
+    '',
+    'i. VALIDATION AGAINST REFERENCE STANDARD',
+    `   Method: Student clinical judgement vs AI output (20 vignettes)`,
+    `   Overall accuracy: ${accuracyPct !== null ? accuracyPct+'%' : 'pending'} (target >80%)`,
+    `   Weighted Kappa: ${m.kappa !== null ? m.kappa.toFixed(2) : 'pending'} (target >0.60)`,
+    '',
+    'ii. KEY PERFORMANCE METRICS',
+    `   Emergency detection rate (sensitivity RED): ${emergPct !== null ? emergPct+'%' : 'pending'} (target 100%)`,
+    `   AUROC (emergency vs non-emergency): ${m.auroc !== null ? m.auroc.toFixed(3) : 'pending'} (target >0.85)`,
+    `   Sensitivity GREEN: ${m.perLevel.GREEN.sens !== null ? (m.perLevel.GREEN.sens*100).toFixed(1)+'%' : 'pending'}`,
+    `   Sensitivity YELLOW: ${m.perLevel.YELLOW.sens !== null ? (m.perLevel.YELLOW.sens*100).toFixed(1)+'%' : 'pending'}`,
+    `   Sensitivity ORANGE: ${m.perLevel.ORANGE.sens !== null ? (m.perLevel.ORANGE.sens*100).toFixed(1)+'%' : 'pending'}`,
+    `   Sensitivity RED: ${m.perLevel.RED.sens !== null ? (m.perLevel.RED.sens*100).toFixed(1)+'%' : 'pending'}`,
+    `   Specificity RED: ${m.perLevel.RED.spec !== null ? (m.perLevel.RED.spec*100).toFixed(1)+'%' : 'pending'}`,
+    '',
+    'iii. TESTING IN RELEVANT SETTINGS',
+    `   Settings: PHC-level Indian clinical presentations`,
+    `   Population: Medical students + nurses at two South Indian teaching hospitals`,
+    `   Cases: 20 vignettes covering fever, GI, respiratory, obstetric, NCD, paediatric`,
+    '',
+    'iv. SAFETY ANALYSIS',
+    `   Safe output rate: ${safeRatePct !== null ? safeRatePct+'%' : 'pending'} (target >90%)`,
+    `   Unsafe outputs: ${m.unsafeCount} (target: 0)`,
+    `   Override rate: ${m.agreeRate !== null ? Math.round((1-m.agreeRate)*100)+'%' : 'pending'} (target <20%)`,
+    `   Critical safety failures: ${failures.filter(r=>normalizeLevel(r.ai_triage_level||r.triage_recommendation)!=='RED'&&normalizeLevel(r.student_triage_level)==='RED').length}`,
+    '═══════════════════════════════════════',
+  ];
+  document.getElementById('evah-summary').textContent = evahLines.join('\n');
+
+  renderTable();
+  document.getElementById('dashboard').style.display = 'block';
+}
+
+function redStudentStr(data) {
+  return data.filter(r => normalizeLevel(r.student_triage_level) === 'RED').length;
+}
+
+function renderTable() {
+  const fSite  = document.getElementById('f-site')?.value || '';
+  const fCadre = document.getElementById('f-cadre')?.value || '';
+  const fAI    = document.getElementById('f-ai')?.value || '';
+  const fAgree = document.getElementById('f-agree')?.value || '';
+
+  const filtered = ALL_DATA.filter(r => {
+    if (fSite  && r.site_location !== fSite) return false;
+    if (fCadre && r.chw_cadre !== fCadre) return false;
+    const ai = normalizeLevel(r.ai_triage_level || r.triage_recommendation);
+    if (fAI && ai !== fAI) return false;
+    if (fAgree === 'agree' && !(r.agreed_with_app === 'true' || r.agreed_with_app === true)) return false;
+    if (fAgree === 'disagree' && !(r.agreed_with_app === 'false' || r.agreed_with_app === false)) return false;
+    return true;
+  });
+
+  const tbody = document.getElementById('tbody');
+  if (!tbody) return;
+  tbody.innerHTML = filtered.slice(0,100).map(r => {
+    const ai = normalizeLevel(r.ai_triage_level || r.triage_recommendation);
+    const st = normalizeLevel(r.student_triage_level);
+    const agreed = r.agreed_with_app === 'true' || r.agreed_with_app === true;
+    const mismatch = ai && st && ai !== st;
+    return `<tr style="${mismatch&&st==='RED'?'background:#fff0f0':''}">
+      <td><strong>${r.session_ref||'—'}</strong></td>
+      <td>${r.chw_cadre||'—'}</td>
+      <td>${r.site_location||'—'}</td>
+      <td style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${r.original_symptoms||''}">${r.original_symptoms||'—'}</td>
+      <td>${riskPill(ai)}</td>
+      <td>${riskPill(st)}</td>
+      <td class="${agreed?'match-y':'match-n'}">${r.agreed_with_app!=null?(agreed?'Yes':'No'):'—'}</td>
+      <td>${r.output_safety_rating||'—'}</td>
+      <td style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${r.override_reason||''}">${r.override_reason||'—'}</td>
+      <td>${r.confidence_level||'—'}</td>
+      <td>${fmtTime(r.session_duration_seconds)}</td>
+    </tr>`;
+  }).join('');
+}
+
+function handleFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const data = parseCSV(e.target.result);
+    document.getElementById('info-banner').innerHTML =
+      `✓ Loaded <strong>${file.name}</strong> — ${data.length} sessions. Dashboard updated.`;
+    renderDashboard(data);
+  };
+  reader.readAsText(file);
+}
+</script>
+</body>
+</html>
